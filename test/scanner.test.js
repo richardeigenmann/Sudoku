@@ -98,6 +98,45 @@ describe('Scanner helper functions', () => {
         expect(corners[0].y).toBeLessThan(corners[3].y);
     });
 
+    test('detectGridCornersPureJS accurately detects corners of a drawn grid', () => {
+        const w = 480, h = 360;
+        const data = new Uint8ClampedArray(w * h * 4);
+        data.fill(255); // White background
+
+        // Draw an interconnected 200x200 grid from (60, 50) to (260, 250)
+        const left = 60, right = 260, top = 50, bottom = 250;
+        for (let i = 0; i <= 9; i++) {
+            const y = Math.round(top + i * (bottom - top) / 9);
+            for (let x = left; x <= right; x++) {
+                const idx = (y * w + x) * 4;
+                data[idx] = 0; data[idx + 1] = 0; data[idx + 2] = 0;
+            }
+            const x = Math.round(left + i * (right - left) / 9);
+            for (let cy = top; cy <= bottom; cy++) {
+                const idx = (cy * w + x) * 4;
+                data[idx] = 0; data[idx + 1] = 0; data[idx + 2] = 0;
+            }
+        }
+
+        const mockCanvas = {
+            width: w,
+            height: h,
+            getContext: () => ({
+                getImageData: () => ({ data })
+            })
+        };
+
+        const [tl, tr, br, bl] = detectGridCornersPureJS(mockCanvas);
+        expect(tl.x).toBeCloseTo(left, -1);
+        expect(tl.y).toBeCloseTo(top, -1);
+        expect(tr.x).toBeCloseTo(right, -1);
+        expect(tr.y).toBeCloseTo(top, -1);
+        expect(br.x).toBeCloseTo(right, -1);
+        expect(br.y).toBeCloseTo(bottom, -1);
+        expect(bl.x).toBeCloseTo(left, -1);
+        expect(bl.y).toBeCloseTo(bottom, -1);
+    });
+
     test('recognizePrintedCell returns 0 when no canvas context is available or blank', () => {
         const dummyCanvas = { width: 450 };
         expect(recognizePrintedCell(dummyCanvas, 0, 0)).toBe(0);

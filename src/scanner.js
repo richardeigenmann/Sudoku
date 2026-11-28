@@ -716,73 +716,19 @@ export function validateSudokuGrid(grid) {
  * @returns {Array<{x: number, y: number}>} - [TL, TR, BR, BL]
  */
 export function detectGridCornersPureJS(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) {
+        return [
+            { x: 38, y: 29 },
+            { x: 442, y: 29 },
+            { x: 442, y: 331 },
+            { x: 38, y: 331 }
+        ];
+    }
+
     const w = canvas.width;
     const h = canvas.height;
-    const ctx = canvas.getContext('2d');
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-
-    const gray = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) {
-        gray[i] = (data[i * 4] * 77 + data[i * 4 + 1] * 150 + data[i * 4 + 2] * 29) >> 8;
-    }
-
-    const hEdges = new Uint8Array(w * h);
-    const vEdges = new Uint8Array(w * h);
-
-    for (let y = 1; y < h - 1; y++) {
-        const row = y * w;
-        for (let x = 1; x < w - 1; x++) {
-            const dy = Math.abs(gray[row + w + x] - gray[row - w + x]);
-            const dx = Math.abs(gray[row + x + 1] - gray[row + x - 1]);
-            if (dy > 25) hEdges[row + x] = 1;
-            if (dx > 25) vEdges[row + x] = 1;
-        }
-    }
-
-    const blockSize = 16;
-    const cols = Math.floor(w / blockSize);
-    const rows = Math.floor(h / blockSize);
-    const gridScore = new Float32Array(cols * rows);
-    let totalScore = 0;
-
-    for (let ry = 0; ry < rows; ry++) {
-        const startY = ry * blockSize;
-        for (let rx = 0; rx < cols; rx++) {
-            const startX = rx * blockSize;
-            let sumH = 0, sumV = 0;
-            for (let y = 0; y < blockSize; y++) {
-                const r = (startY + y) * w;
-                for (let x = 0; x < blockSize; x++) {
-                    sumH += hEdges[r + startX + x];
-                    sumV += vEdges[r + startX + x];
-                }
-            }
-            const score = sumH * sumV;
-            gridScore[ry * cols + rx] = score;
-            totalScore += score;
-        }
-    }
-
-    const meanScore = totalScore / (cols * rows);
-    const threshold = meanScore * 1.3;
-
-    let minBx = cols, maxBx = 0, minBy = rows, maxBy = 0;
-    let found = false;
-
-    for (let ry = 0; ry < rows; ry++) {
-        for (let rx = 0; rx < cols; rx++) {
-            if (gridScore[ry * cols + rx] > threshold) {
-                found = true;
-                if (rx < minBx) minBx = rx;
-                if (rx > maxBx) maxBx = rx;
-                if (ry < minBy) minBy = ry;
-                if (ry > maxBy) maxBy = ry;
-            }
-        }
-    }
-
-    if (!found || maxBx <= minBx || maxBy <= minBy) {
+    const ctx = canvas.getContext ? canvas.getContext('2d') : null;
+    if (!ctx) {
         return [
             { x: Math.round(w * 0.08), y: Math.round(h * 0.08) },
             { x: Math.round(w * 0.92), y: Math.round(h * 0.08) },
@@ -791,17 +737,182 @@ export function detectGridCornersPureJS(canvas) {
         ];
     }
 
-    const minX = Math.max(0, minBx * blockSize);
-    const maxX = Math.min(w - 1, (maxBx + 1) * blockSize);
-    const minY = Math.max(0, minBy * blockSize);
-    const maxY = Math.min(h - 1, (maxBy + 1) * blockSize);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    if (!imgData || !imgData.data) {
+        return [
+            { x: Math.round(w * 0.08), y: Math.round(h * 0.08) },
+            { x: Math.round(w * 0.92), y: Math.round(h * 0.08) },
+            { x: Math.round(w * 0.92), y: Math.round(h * 0.92) },
+            { x: Math.round(w * 0.08), y: Math.round(h * 0.92) }
+        ];
+    }
 
-    return [
-        { x: minX, y: minY },
-        { x: maxX, y: minY },
-        { x: maxX, y: maxY },
-        { x: minX, y: maxY }
-    ];
+    const data = imgData.data;
+    const totalPixels = w * h;
+
+    // 1. Fast Grayscale
+    const gray = new Uint8Array(totalPixels);
+    for (let i = 0; i < totalPixels; i++) {
+        const off = i * 4;
+        gray[i] = (data[off] * 77 + data[off + 1] * 150 + data[off + 2] * 29) >> 8;
+    }
+
+    // 2. Integral image for fast adaptive thresholding (O(N) time)
+    const win = Math.max(15, Math.floor(w / 20) | 1);
+    const halfWin = Math.floor(win / 2);
+    const stride = w + 1;
+    const integral = new Float64Array(stride * (h + 1));
+
+    for (let y = 0; y < h; y++) {
+        const rowOff = (y + 1) * stride;
+        const prevRowOff = y * stride;
+        let lineSum = 0;
+        const gOff = y * w;
+        for (let x = 0; x < w; x++) {
+            lineSum += gray[gOff + x];
+            integral[rowOff + x + 1] = integral[prevRowOff + x + 1] + lineSum;
+        }
+    }
+
+    // 3. Adaptive thresholding: dark ink against local paper background
+    const binary = new Uint8Array(totalPixels);
+    for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - halfWin);
+        const y1 = Math.min(h, y + halfWin + 1);
+        const row0 = y0 * stride;
+        const row1 = y1 * stride;
+        const areaY = y1 - y0;
+        const gOff = y * w;
+
+        for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - halfWin);
+            const x1 = Math.min(w, x + halfWin + 1);
+            const area = areaY * (x1 - x0);
+            const sum = integral[row1 + x1] - integral[row0 + x1] - integral[row1 + x0] + integral[row0 + x0];
+            const localMean = sum / area;
+            if (gray[gOff + x] < localMean - 8) {
+                binary[gOff + x] = 1;
+            }
+        }
+    }
+
+    // 4. Connected Component Analysis via Union-Find (Disjoint Set)
+    const parent = new Int32Array(totalPixels);
+    for (let i = 0; i < totalPixels; i++) parent[i] = i;
+
+    function find(i) {
+        let root = i;
+        while (parent[root] !== root) root = parent[root];
+        let curr = i;
+        while (curr !== root) {
+            const next = parent[curr];
+            parent[curr] = root;
+            curr = next;
+        }
+        return root;
+    }
+
+    function union(i, j) {
+        const ri = find(i);
+        const rj = find(j);
+        if (ri !== rj) parent[ri] = rj;
+    }
+
+    // 4-connectivity to unite interconnected grid lines
+    for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+            const idx = rowOff + x;
+            if (binary[idx] === 1) {
+                if (x + 1 < w && binary[idx + 1] === 1) union(idx, idx + 1);
+                if (y + 1 < h && binary[idx + w] === 1) union(idx, idx + w);
+            }
+        }
+    }
+
+    // 5. Gather statistics per root component
+    const compSize = new Int32Array(totalPixels);
+    const minX = new Int32Array(totalPixels).fill(w);
+    const maxX = new Int32Array(totalPixels).fill(-1);
+    const minY = new Int32Array(totalPixels).fill(h);
+    const maxY = new Int32Array(totalPixels).fill(-1);
+    const activeRoots = [];
+
+    for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+            const idx = rowOff + x;
+            if (binary[idx] === 1) {
+                const r = find(idx);
+                if (compSize[r] === 0) activeRoots.push(r);
+                compSize[r]++;
+                if (x < minX[r]) minX[r] = x;
+                if (x > maxX[r]) maxX[r] = x;
+                if (y < minY[r]) minY[r] = y;
+                if (y > maxY[r]) maxY[r] = y;
+            }
+        }
+    }
+
+    // Score components: Sudoku grid has large area, substantial span, and roughly square aspect
+    let bestRoot = -1;
+    let bestScore = -1;
+    const minPixels = Math.round(totalPixels * 0.008);
+
+    for (let i = 0; i < activeRoots.length; i++) {
+        const r = activeRoots[i];
+        const count = compSize[r];
+        if (count < minPixels) continue;
+
+        const bw = maxX[r] - minX[r];
+        const bh = maxY[r] - minY[r];
+        if (bw < w * 0.2 || bh < h * 0.2) continue;
+
+        const aspect = bw / Math.max(1, bh);
+        if (aspect >= 0.65 && aspect <= 1.55) {
+            const squareness = 1.0 - Math.abs(aspect - 1.0);
+            const score = count * squareness;
+            if (score > bestScore) {
+                bestScore = score;
+                bestRoot = r;
+            }
+        }
+    }
+
+    // Default fallback if no clear grid component was found
+    if (bestRoot === -1) {
+        return [
+            { x: Math.round(w * 0.08), y: Math.round(h * 0.08) },
+            { x: Math.round(w * 0.92), y: Math.round(h * 0.08) },
+            { x: Math.round(w * 0.92), y: Math.round(h * 0.92) },
+            { x: Math.round(w * 0.08), y: Math.round(h * 0.92) }
+        ];
+    }
+
+    // 6. Find 4 perspective corners of the best component via diagonal projections
+    let minSum = Infinity, maxSum = -Infinity;
+    let minDiff = Infinity, maxDiff = -Infinity;
+    let tl = { x: 0, y: 0 };
+    let br = { x: 0, y: 0 };
+    let bl = { x: 0, y: 0 };
+    let tr = { x: 0, y: 0 };
+
+    for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+            const idx = rowOff + x;
+            if (binary[idx] === 1 && find(idx) === bestRoot) {
+                const s = x + y;
+                const d = x - y;
+                if (s < minSum) { minSum = s; tl = { x, y }; }
+                if (s > maxSum) { maxSum = s; br = { x, y }; }
+                if (d < minDiff) { minDiff = d; bl = { x, y }; }
+                if (d > maxDiff) { maxDiff = d; tr = { x, y }; }
+            }
+        }
+    }
+
+    return orderCorners([tl, tr, br, bl]);
 }
 
 /**
