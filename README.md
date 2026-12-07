@@ -79,16 +79,17 @@ The application will be available at <http://localhost:8000>. That is all.
 Old:
 
 ```bash
-docker build -t sudoku .
-docker tag sudoku docker.io/richardeigenmann/sudoku:1.8
+docker build --pull -t sudoku .
+TAG=sudoku:1.9
+docker tag sudoku docker.io/richardeigenmann/${TAG}
 
 # Push it to hub.docker.com
 docker login
-docker push docker.io/richardeigenmann/sudoku:1.8
+docker push docker.io/richardeigenmann/sudoku:${TAG}
 
 # Run the container locally
 docker run --rm -p 8000:80 sudoku
-docker run --rm -p 8000:80 richardeigenmann/sudoku:1.8
+docker run --rm -p 8000:80 richardeigenmann/sudoku:${TAG}
 ```
 
 ## Deploying to a Kubernetes cluster
