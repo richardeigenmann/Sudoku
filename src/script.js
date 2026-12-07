@@ -676,13 +676,50 @@ function pickFirstSingleton() {
                     if (!(subNumberClass === "pickedNumber")) {
                         if (isSingleton(row, col, i)) {
                             pickNumber(row, col, i);
-                            return;
+                            return true;
                         }
                     }
                 }
             }
         }
     }
+    return false;
+}
+
+let fullAutoTimer = null;
+
+function stopFullAuto() {
+    if (fullAutoTimer !== null) {
+        clearTimeout(fullAutoTimer);
+        fullAutoTimer = null;
+    }
+    if (typeof document !== 'undefined') {
+        const btn = document.getElementById('fullAutoBtn');
+        if (btn) {
+            btn.textContent = 'Full Auto';
+        }
+    }
+}
+
+function fullAuto() {
+    if (fullAutoTimer !== null) {
+        stopFullAuto();
+        return;
+    }
+    if (typeof document !== 'undefined') {
+        const btn = document.getElementById('fullAutoBtn');
+        if (btn) {
+            btn.textContent = 'Stop Auto';
+        }
+    }
+    function step() {
+        if (pickFirstSingleton()) {
+            fullAutoTimer = setTimeout(step, 100);
+        } else {
+            stopFullAuto();
+        }
+    }
+    step();
 }
 
 
@@ -697,6 +734,7 @@ if (typeof window !== 'undefined') {
     window.writeFile = writeFile;
     window.load1 = load1;
     window.pickFirstSingleton = pickFirstSingleton;
+    window.fullAuto = fullAuto;
 
     if (typeof document !== 'undefined' && document.getElementById('Sudoku')) {
         if (document.readyState === 'loading') {
@@ -723,6 +761,7 @@ export {
     recordStep,
     writeFile,
     load1,
-    pickFirstSingleton
+    pickFirstSingleton,
+    fullAuto
 };
 
