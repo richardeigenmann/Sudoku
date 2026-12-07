@@ -22,7 +22,7 @@ The steps and puzzle can be saved by clicking the save button. To reload a saved
 
 ## What it doesn't do
 
-This is not a Sudoku solver. It just shows you the cells that are populated and shows what numbers remain possible in the other cells.
+This is not a Sudoku solver. It just shows you the cells that are populated and shows what numbers remain possible in the other cells. Actuall as of 2026 it has an "Auto" button and a "Full Auto" button. These pick the highlighted singletons which usually solves a simple Sudoku puzzle.
 
 ## Additional reading
 
@@ -56,7 +56,8 @@ pnpm test
 ## Fixing outdated dependencies
 
 ```bash
-pnpx npm-check-updates -u 
+pnpx npm-check-updates -u
+pnpm install
 ```
 
 ## Building a Container image
@@ -79,15 +80,15 @@ Old:
 
 ```bash
 docker build -t sudoku .
-docker tag sudoku docker.io/richardeigenmann/sudoku:1.7
+docker tag sudoku docker.io/richardeigenmann/sudoku:1.8
 
 # Push it to hub.docker.com
 docker login
-docker push docker.io/richardeigenmann/sudoku:1.7
+docker push docker.io/richardeigenmann/sudoku:1.8
 
 # Run the container locally
 docker run --rm -p 8000:80 sudoku
-docker run --rm -p 8000:80 richardeigenmann/sudoku:1.7
+docker run --rm -p 8000:80 richardeigenmann/sudoku:1.8
 ```
 
 ## Deploying to a Kubernetes cluster
